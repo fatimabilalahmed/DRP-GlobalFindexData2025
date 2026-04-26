@@ -1,0 +1,196 @@
+
+  ___  ____  ____  ____  ____ ®
+ /__    /   ____/   /   ____/      18.0
+___/   /   /___/   /   /___/       SE—Standard Edition
+
+ Statistics and Data Science       Copyright 1985-2023 StataCorp LLC
+                                   StataCorp
+                                   4905 Lakeway Drive
+                                   College Station, Texas 77845 USA
+                                   800-STATA-PC        https://www.stata.com
+                                   979-696-4600        stata@stata.com
+
+Stata license: 37-student lab perpetual
+Serial number: 401806330311
+  Licensed to: ISTLUMS
+               LUMSLHR
+
+Notes:
+      1. Stata is running in batch mode.
+      2. Unicode is supported; see help unicode_advice.
+      3. Maximum number of variables is set to 5,000 but can be increased;
+          see help set_maxvar.
+
+. do C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025\GlobalFin
+> dexDataDofileDrp.do 
+
+. /********************************************************************
+>  DRP DO-FILE
+>  Women's employment & digital financial inclusion 
+> ********************************************************************/
+. 
+. clear all
+
+. set more off
+
+. set linesize 120
+
+. 
+. /********************************************************************
+>  0) PATHS (EDIT THESE TWO LINES)
+> ********************************************************************/
+. global ROOT  "C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025"
+
+.        // <<< EDIT if your data are stored elsewhere
+. global MICRO "${ROOT}\GlobalFindexDatabase2025.dta"
+
+. global OUT   "${ROOT}\Results"
+
+. 
+. cap mkdir "${OUT}"
+
+. log close _all
+
+. log using "${OUT}\DRP_Summary_RunLog.txt", text replace
+------------------------------------------------------------------------------------------------------------------------
+      name:  <unnamed>
+       log:  C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025\Results\DRP_Summary_RunLog.txt
+  log type:  text
+ opened on:  26 Apr 2026, 17:57:59
+
+. 
+. * ===== 1) Load =====
+. use "${MICRO}", clear
+
+. 
+. * ===== 2) Basic checks =====
+. cap confirm variable codewb
+
+. if _rc {
+.     di as error "ERROR: codewb not found. This do-file expects the SUMMARY dataset."
+.     log close
+.     exit 198
+. }
+
+. cap confirm variable group
+
+. if _rc {
+.     di as error "ERROR: group not found."
+.     log close
+.     exit 198
+. }
+
+. cap confirm variable group2
+
+. if _rc {
+.     di as error "ERROR: group2 not found."
+.     log close
+.     exit 198
+. }
+
+. 
+. * ===== 3) Keep Bangladesh + Pakistan =====
+. keep if inlist(codewb, "BGD", "PAK")
+(8,450 observations deleted)
+
+. 
+. * Year cleanup (this file stores years like 2024.0)
+. replace year = round(year)
+(0 real changes made)
+
+. 
+. * Use the most recent year (2024) for the main cross-country comparisons
+. keep if year==2024
+(88 observations deleted)
+
+. 
+. * ===== 4) Create percent versions of key outcomes =====
+. * Digitally enabled account (share)
+. cap confirm variable dig_acc
+
+. if _rc {
+.     di as error "ERROR: dig_acc not found. Cannot proceed."
+.     log close
+.     exit 198
+. }
+
+. gen pct_digacc = 100*dig_acc
+
+. label var pct_digacc "Digitally enabled account (%)"
+
+. 
+. * Any digital payment (share) – in this dataset it is fin11_2a
+. cap confirm variable fin11_2a
+
+. if _rc {
+.     di as error "ERROR: fin11_2a not found (expected digital payment indicator)."
+.     di as error "Open the dataset and check which variable represents digital payments."
+.     log close
+.     exit 198
+. }
+
+. gen pct_anydigpay = 100*fin11_2a
+
+. label var pct_anydigpay "Made/received a digital payment (%)"
+
+. 
+. * Optional: merchant digital payments (if you want)
+. cap confirm variable merchant_pay
+
+. if !_rc {
+.     gen pct_merchantpay = 100*merchant_pay
+(24 missing values generated)
+.     label var pct_merchantpay "Digital merchant payment (%)"
+. }
+
+. 
+. /********************************************************************
+>  4a) Correlation graphs for digital finance measures (Stata 18)
+> ********************************************************************/
+. local corrvars pct_digacc pct_anydigpay
+
+. cap confirm variable pct_merchantpay
+
+. if !_rc local corrvars `corrvars' pct_merchantpay
+
+. 
+. * Scatterplot with linear fit for the two primary measures
+. if wordcount("`corrvars'") >= 2 {
+.     twoway (scatter pct_anydigpay pct_digacc) (lfit pct_anydigpay pct_digacc), ///
+>         title("Digital payment use vs digitally enabled account (%)") ///
+>         xtitle("Digitally enabled account (%)") ytitle("Digital payment use (%)")
+.     graph export "${OUT}\G_Corr_DigPay_vs_DigAcc.png", replace width(2000)
+file C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025\Results\G_Corr_DigPay_vs_DigAcc.png saved as PNG
+    format
+. }
+
+. 
+. * Scatterplot matrix for selected percent measures
+. if wordcount("`corrvars'") > 2 {
+.     graph matrix `corrvars', half nodraw name(CorrMatrix, replace) ///
+>         title("Scatterplot matrix for digital finance measures")
+.     graph export "${OUT}\G_CorrMatrix_DigitalMeasures.png", replace width(2000)
+file C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025\Results\G_CorrMatrix_DigitalMeasures.png saved
+    as PNG format
+. }
+
+. 
+. * Correlation table output
+. quietly correlate `corrvars', means
+
+. matrix C = r(C)
+
+. matrix list C
+
+symmetric C[3,3]
+                pct_digacc  pct_anydig~y  pct_mercha~y
+  pct_digacc             1
+pct_anydig~y            -1             1
+pct_mercha~y            -1             1             1
+
+. 
+. * Export correlation matrix to CSV
+. local rownames : rownames C
+
+. svmat double C, names(col)
+new variables cannot be uniquely named or already defined

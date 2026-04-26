@@ -10,17 +10,17 @@ set linesize 120
 /********************************************************************
  0) PATHS (EDIT THESE TWO LINES)
 ********************************************************************/
-global ROOT  "C:\Users\user\OneDrive\Desktop\DRP Global Findex Data"          
-       // <<< EDIT
-global MICRO "${ROOT}\01 Data\GlobalFindexDatabase2025.dta"  // <<< EDIT to your microdata file name
-global OUT   "${ROOT}\02 Results"
+global ROOT  "C:\Users\user\OneDrive\Documents\GitHub\DRP-GlobalFindexData2025"
+       // <<< EDIT if your data are stored elsewhere
+global MICRO "${ROOT}\GlobalFindexDatabase2025.dta"
+global OUT   "${ROOT}\Results"
 
 cap mkdir "${OUT}"
 log close _all
 log using "${OUT}\DRP_Summary_RunLog.txt", text replace
 
 * ===== 1) Load =====
-use "${DATA}", clear
+use "${MICRO}", clear
 
 * ===== 2) Basic checks =====
 cap confirm variable codewb
@@ -79,6 +79,45 @@ if !_rc {
     gen pct_merchantpay = 100*merchant_pay
     label var pct_merchantpay "Digital merchant payment (%)"
 }
+
+/********************************************************************
+ 4a) Correlation graphs for digital finance measures (Stata 18)
+********************************************************************/
+local corrvars pct_digacc pct_anydigpay
+cap confirm variable pct_merchantpay
+if !_rc local corrvars `corrvars' pct_merchantpay
+
+* Scatterplot with linear fit for the two primary measures
+if wordcount("`corrvars'") >= 2 {
+    twoway (scatter pct_anydigpay pct_digacc) (lfit pct_anydigpay pct_digacc), ///
+        title("Digital payment use vs digitally enabled account (%)") ///
+        xtitle("Digitally enabled account (%)") ytitle("Digital payment use (%)")
+    graph export "${OUT}\G_Corr_DigPay_vs_DigAcc.png", replace width(2000)
+}
+
+* Scatterplot matrix for selected percent measures
+if wordcount("`corrvars'") > 2 {
+    graph matrix `corrvars', half nodraw name(CorrMatrix, replace) ///
+        title("Scatterplot matrix for digital finance measures")
+    graph export "${OUT}\G_CorrMatrix_DigitalMeasures.png", replace width(2000)
+}
+
+* Correlation table output
+quietly correlate `corrvars', means
+matrix C = r(C)
+matrix list C
+
+* Export correlation matrix to CSV
+local rownames : rownames C
+svmat double C, names(col)
+gen rowname = ""
+local i = 1
+foreach r of local rownames {
+    replace rowname = "`r'" in `i'
+    local i = `i' + 1
+}
+order rowname
+export delimited using "${OUT}\T_Correlation_Matrix_2024.csv", replace
 
 save "${OUT}\WORK_BGD_PAK_2024_summary.dta", replace
 
